@@ -8,7 +8,7 @@ on:
       platforms:
         description: Which platforms to build
         type: choice
-        options: [all, android, ios]
+        options: [all, android, ios, macos]
         default: all
   push:
     branches: [main]
@@ -282,8 +282,96 @@ jobs:
           path: v8-*-ios-${{ matrix.variant }}.tar.gz
           retention-days: 7
 
+  macos:
+    needs: config
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.platforms == 'all' || inputs.platforms == 'macos' }}
+    runs-on: macos-15
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [arm64]
+    env:
+      R2_BUCKET: ${{ vars.R2_BUCKET }}
+      R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: auto
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+      SCCACHE_BUCKET: ${{ vars.R2_BUCKET }}
+      SCCACHE_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      SCCACHE_REGION: auto
+      SCCACHE_S3_KEY_PREFIX: sccache
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check Apple build arguments
+        run: python3 tests/apple-args.py
+
+      - name: Check R2 for a prebuilt artifact
+        id: cache
+        if: env.AWS_ACCESS_KEY_ID != ''
+        run: |
+          key="artifacts/${{ needs.config.outputs.inputs_hash }}/v8-${{ needs.config.outputs.v8_version }}-macos-${{ matrix.variant }}.tar.gz"
+          if aws s3api head-object --endpoint-url "$R2_ENDPOINT" \
+              --bucket "$R2_BUCKET" --key "$key" >/dev/null 2>&1; then
+            aws s3 cp --endpoint-url "$R2_ENDPOINT" "s3://$R2_BUCKET/$key" .
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install depot_tools
+        if: steps.cache.outputs.hit != 'true'
+        run: |
+          git clone -q --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$HOME/depot_tools"
+          echo "$HOME/depot_tools" >> "$GITHUB_PATH"
+
+      - name: Install sccache
+        if: env.AWS_ACCESS_KEY_ID != '' && steps.cache.outputs.hit != 'true'
+        run: |
+          curl -fsSL "https://github.com/mozilla/sccache/releases/download/v${SCCACHE_VERSION}/sccache-v${SCCACHE_VERSION}-aarch64-apple-darwin.tar.gz" \
+            | tar -xz -C /tmp
+          mkdir -p "$HOME/.local/bin"
+          install "/tmp/sccache-v${SCCACHE_VERSION}-aarch64-apple-darwin/sccache" "$HOME/.local/bin/"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch and patch V8
+        if: steps.cache.outputs.hit != 'true'
+        run: scripts/matrix/fetch.sh --platform mac --no-history
+
+      - name: Build ${{ matrix.variant }}
+        if: steps.cache.outputs.hit != 'true'
+        run: >
+          scripts/matrix/build-macos.sh --variant ${{ matrix.variant }}
+          ${{ env.AWS_ACCESS_KEY_ID != '' && '--cc-wrapper sccache' || '' }}
+
+      - name: sccache stats
+        if: env.AWS_ACCESS_KEY_ID != '' && steps.cache.outputs.hit != 'true'
+        run: sccache --show-stats
+
+      - name: Package
+        if: steps.cache.outputs.hit != 'true'
+        run: |
+          tar -czf "v8-${{ needs.config.outputs.v8_version }}-macos-${{ matrix.variant }}.tar.gz" \
+            -C dist "macos-${{ matrix.variant }}"
+
+      - name: Upload the artifact to R2
+        if: env.AWS_ACCESS_KEY_ID != '' && steps.cache.outputs.hit != 'true'
+        run: |
+          f="v8-${{ needs.config.outputs.v8_version }}-macos-${{ matrix.variant }}.tar.gz"
+          aws s3 cp --endpoint-url "$R2_ENDPOINT" "$f" \
+            "s3://$R2_BUCKET/artifacts/${{ needs.config.outputs.inputs_hash }}/$f"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: v8-macos-${{ matrix.variant }}
+          path: v8-*-macos-${{ matrix.variant }}.tar.gz
+          retention-days: 7
+
   release:
-    needs: [config, android, ios]
+    needs: [config, android, ios, macos]
     if: startsWith(github.ref, 'refs/tags/v8-')
     runs-on: ubuntu-24.04
     steps:

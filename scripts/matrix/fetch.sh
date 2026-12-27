@@ -3,7 +3,7 @@ set -e
 #
 # Syncs and patches the V8 checkout the build scripts work from.
 #
-# Usage: fetch.sh --platform <android|ios> [--v8-dir <path>]
+# Usage: fetch.sh --platform <android|ios|mac> [--v8-dir <path>]
 #
 # <path> is the directory that will *contain* the checkout; sources land in
 # <path>/v8 and the .gclient file in <path>. Requires depot_tools on PATH.
@@ -18,7 +18,7 @@ NO_HISTORY=""
 
 usage() {
     cat <<EOF
-Usage: $(basename "$0") --platform <android|ios> [--v8-dir <path>] [--no-history]
+Usage: $(basename "$0") --platform <android|ios|mac> [--v8-dir <path>] [--no-history]
 
   --platform       Which DEPS set to sync and which patches to apply.
   --v8-dir <path>  Directory to hold the checkout (default: $V8_PARENT).
@@ -42,8 +42,8 @@ while [ $# -gt 0 ]; do
 done
 
 case "$PLATFORM" in
-    android|ios) ;;
-    *) echo "--platform must be android or ios" >&2; usage >&2; exit 1 ;;
+    android|ios|mac) ;;
+    *) echo "--platform must be android, ios, or mac" >&2; usage >&2; exit 1 ;;
 esac
 
 checkpoint() {

@@ -39,5 +39,41 @@ class AppleArgs(unittest.TestCase):
         for variant in ['arm64-catalyst', 'x64-catalyst']:
             self.assertIn('v8_enable_lite_mode=false', self.args_for(variant))
 
+    def macos_args_for(self, variant):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            gn = directory / 'gn'
+            gn.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$ARGS_CAPTURE"\nexit 77\n')
+            gn.chmod(0o755)
+            env = dict(os.environ, PATH=tmp + ':' + os.environ['PATH'], ARGS_CAPTURE=str(directory / 'args'))
+            result = subprocess.run([str(ROOT / 'scripts/matrix/build-macos.sh'), '--variant', variant, '--v8-dir', tmp], env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 77, result.stderr)
+            return (directory / 'args').read_text()
+
+    def test_macos_is_release_jit_enabled_and_layout_matched(self):
+        for variant in ['arm64', 'x64']:
+            args = self.macos_args_for(variant)
+            for flag in [
+                'target_os="mac"',
+                f'target_cpu="{variant}"',
+                f'v8_target_cpu="{variant}"',
+                'is_debug=false',
+                'is_official_build=true',
+                'chrome_pgo_phase=0',
+                'use_thin_lto=false',
+                'use_custom_libcxx=false',
+                'use_allocator_shim=false',
+                'use_partition_alloc_as_malloc=false',
+                'v8_enable_lite_mode=false',
+                'v8_enable_pointer_compression=false',
+                'v8_enable_sandbox=false',
+                'cppgc_enable_caged_heap=false',
+                'v8_expose_public_symbols=true',
+                'mac_deployment_target="14.0"',
+            ]:
+                self.assertIn(flag, args)
+            for forbidden in ['target_environment=', 'ios_deployment_target=', 'ios_enable_code_signing=']:
+                self.assertNotIn(forbidden, args)
+
 if __name__ == '__main__':
     unittest.main()

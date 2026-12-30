@@ -40,8 +40,21 @@ jobs:
       v8_version: ${{ steps.cfg.outputs.v8_version }}
       ndk_release: ${{ steps.cfg.outputs.ndk_release }}
       inputs_hash: ${{ steps.cfg.outputs.inputs_hash }}
+      ios_variants: ${{ steps.variants.outputs.ios_variants }}
     steps:
       - uses: actions/checkout@v7
+      # A fork can build a subset of the Apple variants by setting the
+      # repository variable IOS_VARIANTS to a JSON array, keeping the matrix
+      # itself identical to upstream. Unset means every variant.
+      - id: variants
+        env:
+          IOS_VARIANTS: ${{ vars.IOS_VARIANTS }}
+        run: |
+          default='["arm64-device","arm64-simulator","x64-simulator","arm64-catalyst","x64-catalyst","arm64-tvdevice","arm64-tvsimulator"]'
+          v="${IOS_VARIANTS:-$default}"
+          echo "$v" | jq -e 'type == "array" and length > 0' >/dev/null \
+            || { echo "::error::IOS_VARIANTS must be a non-empty JSON array, got: $v"; exit 1; }
+          echo "ios_variants=$(echo "$v" | jq -c .)" >> "$GITHUB_OUTPUT"
       - id: cfg
         run: |
           set -a; . ./config.env; set +a
@@ -200,10 +213,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Mac Catalyst and tvOS are still supported by build-ios.sh but are not
-        # built here: nacre does not consume them, and every extra macOS job
-        # competes for the scarce hosted macOS arm64 runners.
-        variant: [arm64-device, arm64-simulator, x64-simulator]
+        variant: ${{ fromJSON(needs.config.outputs.ios_variants) }}
     # See the android job for the R2 bucket layout and the missing-secrets
     # fallback; this job mirrors it.
     env:

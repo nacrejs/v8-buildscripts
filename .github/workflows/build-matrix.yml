@@ -200,7 +200,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [arm64-device, arm64-simulator, x64-simulator, arm64-catalyst, x64-catalyst, arm64-tvdevice, arm64-tvsimulator]
+        # Mac Catalyst and tvOS are still supported by build-ios.sh but are not
+        # built here: nacre does not consume them, and every extra macOS job
+        # competes for the scarce hosted macOS arm64 runners.
+        variant: [arm64-device, arm64-simulator, x64-simulator]
     # See the android job for the R2 bucket layout and the missing-secrets
     # fallback; this job mirrors it.
     env:
@@ -410,7 +413,15 @@ jobs:
             echo
             echo "Verify with \`sha256sum -c SHA256SUMS\`. The gn args are in \`scripts/matrix/build-*.sh\`."
           } > notes.md
-          gh release create "${GITHUB_REF_NAME}" \
-            --title "${GITHUB_REF_NAME}" \
-            --notes-file notes.md \
-            artifacts/*.tar.gz artifacts/SHA256SUMS
+          # Re-running the job (or a release created by hand first) must not
+          # fail on an existing release: refresh its notes and assets instead.
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release edit "${GITHUB_REF_NAME}" --notes-file notes.md
+            gh release upload "${GITHUB_REF_NAME}" --clobber \
+              artifacts/*.tar.gz artifacts/SHA256SUMS
+          else
+            gh release create "${GITHUB_REF_NAME}" \
+              --title "${GITHUB_REF_NAME}" \
+              --notes-file notes.md \
+              artifacts/*.tar.gz artifacts/SHA256SUMS
+          fi

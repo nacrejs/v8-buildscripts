@@ -40,7 +40,11 @@ from a pinned revision, with the gn args under review, is the point of this repo
 | Platform | Targets | Runner |
 |---|---|---|
 | Android | `arm64-v8a`, `x86_64`, `armeabi-v7a`, `x86` | `ubuntu-24.04` |
-| Apple | `arm64-device`, `arm64-simulator`, `x64-simulator`, `arm64-catalyst`, `x64-catalyst`, `arm64-tvdevice`, `arm64-tvsimulator` | `macos-15` |
+| iOS | `arm64-device`, `arm64-simulator`, `x64-simulator` | `macos-15` |
+| macOS | `arm64` | `macos-15` |
+
+`build-ios.sh` also supports `arm64-catalyst`, `x64-catalyst`, `arm64-tvdevice`
+and `arm64-tvsimulator`, but CI does not build them.
 
 Each target is its own job with its own checkout. That costs one `gclient sync`
 per job, but the sync is about 6 minutes against 90–145 minutes of compile, so
